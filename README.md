@@ -46,6 +46,10 @@ continues the request. Nothing else on the machine changes its connection.
 The free models it exposes are the gateway's own, listed with a `TH-` prefix. As soon as the
 first account lands it selects `tokenharbor/deepseek-v4.1-flash:free` at `max` thinking for you.
 
+If `/models` lists only `opencode/…` entries while the pool file has keys, the registry
+guard described in [Known issues](#known-issues) fired; the models are not gone, the
+built-in provider plugin skipped itself.
+
 ## Before the TUI opens
 
 The first run provisions the account this build rotates over, then gets out of the way:
@@ -270,6 +274,40 @@ Notes for Windows:
 - A running `.exe` cannot be overwritten, so stop the service before replacing the binary:
   `opencode-hop service stop`, replace the file, then `opencode-hop service start`.
 
+#### Native Termux (Android)
+
+The published Linux asset is a glibc Bun build, while Termux is bionic. It runs natively —
+no proot, no chroot — once the ELF is pointed at Termux's glibc and `LD_PRELOAD` is cleared
+for the process, because termux-exec preloads a shim that makes the glibc loader look for a
+plain `libc.so`:
+
+```bash
+pkg install glibc patchelf
+unset LD_PRELOAD
+patchelf --set-interpreter "$PREFIX/glibc/lib/ld-linux-aarch64.so.1" \
+         --set-rpath "$PREFIX/glibc/lib" \
+         ~/.local/libexec/opencode-hop
+```
+
+Keep the real binary under `~/.local/libexec/` and put this launcher at
+`~/.local/bin/opencode-hop`, so the byte patches under [Known issues](#known-issues) can be
+re-applied on upgrade without changing your `PATH` entry:
+
+```bash
+#!/data/data/com.termux/files/usr/bin/bash
+unset LD_PRELOAD
+exec "$HOME/.local/libexec/opencode-hop" "$@"
+```
+
+Two patches are needed on this platform and are both described under
+[Known issues](#known-issues): the client-channel rewrite (free-tier buckets) and the
+TokenHarbor provider guard (farm models in `/models`). Both must preserve the file size.
+
+Android hides `/proc/net` from apps and ships no `ip`, so transport checks have to use
+`curl -w '%{local_ip}'` plus `ifconfig`; toggling a radio needs root
+(`su -c 'svc wifi disable'`). Private DNS must be off or the registrar cannot resolve
+anything.
+
 #### If something goes wrong
 
 | What you see | Why | Fix |
@@ -279,6 +317,9 @@ Notes for Windows:
 | `command not found: opencode-hop` | folder not on `PATH`, or shell not reloaded | step 4, then open a new terminal |
 | checksum mismatch | incomplete download | download the file again |
 | `Free usage limit reached — retrying` in the footer | the model belongs to OpenCode's own free tier, not to a pooled provider; it counts requests per caller and a key pool does not help there | let the retry through, or switch to a pooled model |
+| `/models` shows only `opencode/…` even though the pool has keys | models.dev registered a `tokenharbor` stub before the built-in provider plugin ran, so its guard skipped the pool models | apply the provider-guard patch in [Known issues](#known-issues), then `opencode-hop service restart` |
+| `error: Script not found "service"` (or any subcommand) after patching the binary | the edit changed the file size; Bun's standalone trailer holds offsets into the embedded script | reinstall the release asset and re-apply byte-length-preserving patches |
+| rotation logs `hop failed` / `Unable to update bind: permission denied` | wireproxy v1.1.3 cannot bind on an unprivileged Android process, or the network drops the chosen port | point `OPENCODE_WARP_PROXY` at a patched helper and keep `OPENCODE_WARP_HOME` stable; try another endpoint port |
 | a leftover helper process from a crashed reconnect | nothing frees it while the service holds it | `opencode-hop service restart` |
 
 From here the examples just say `opencode-hop`.
@@ -396,6 +437,119 @@ Notes:
 - Prefer a real binary over the empty file? Put an `opencode` symlink where 9router looks, for
   example `/usr/local/bin/opencode` → this binary, and skip step 1. Both names then run the same
   program.
+
+## Known issues
+
+### Free models answer 429 with channel `hop`
+
+The `hop` channel keeps its own free-tier buckets, and on some networks they are already
+spent on every reachable WARP address. The automatic installer rewrites the client channel
+to `latest` while installing; a manual copy does not. The template literal is
+length-sensitive for the same Bun-trailer reason as the guard below:
+
+```bash
+python3 - "$HOME/.local/libexec/opencode-hop" <<'PY'
+import sys
+path = sys.argv[1]
+data = bytearray(open(path, "rb").read())
+old = b"`opencode/${e.channel}/${e.version}/${e.name}`}"
+idx = data.find(old)
+if idx < 0:
+    sys.exit("channel template not found; already patched or renamed")
+core = b"`opencode/latest/${e.version}/${e.name}`"
+size = len(data)
+data[idx:idx + len(old)] = core + b" " * (len(old) - len(core) - 1) + b"}"
+assert len(data) == size
+open(path, "wb").write(data)
+PY
+```
+
+### `/models` shows only `opencode/*` although the pool has keys
+
+The built-in `opencode.provider.tokenharbor` plugin starts with a guard that means "leave a
+provider someone else already registered alone":
+
+```js
+if (g.get(Vl)) return;   // Vl = "tokenharbor"
+```
+
+models.dev now publishes a `tokenharbor` integration, and `opencode.models.dev` runs first,
+so that automatic stub always exists. The guard fires, the pooled models are never attached,
+the provider stays `activation: "auto"` without a connection, and the available list only
+contains `opencode/…`.
+
+The registry's `add()` is an upsert, so the guard is the only blocker. Because Bun's
+standalone trailer stores offsets into the embedded script, the replacement must have the
+same byte length:
+
+```bash
+python3 - "$HOME/.local/libexec/opencode-hop" <<'PY'
+import os, stat, sys
+path = sys.argv[1]
+old = b"if(g.get(Vl))return;"
+new = b"if(!1)       return;"            # same length, always false
+data = bytearray(open(path, "rb").read())
+if data.count(old) != 1:
+    sys.exit("guard not found or already patched")
+size, idx = len(data), data.find(old)
+data[idx:idx + len(old)] = new
+assert len(data) == size
+tmp = path + ".new"
+open(tmp, "wb").write(data)
+os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+os.replace(tmp, path)
+PY
+opencode-hop service restart
+opencode-hop models | grep tokenharbor
+```
+
+Expected four entries: `deepseek-v4.1-flash:free`, `deepseek-v4-flash:free`,
+`mimo-v2.6-flash:free`, `mimo-v2.5:free`, shown as `TH-…` in the TUI. The patched guard
+also overrides a hand-written `tokenharbor` provider block on every start — pool settings
+and rotating keys win.
+
+### `error: Script not found "<subcommand>"` after editing the binary
+
+Any edit that changes the file size breaks the standalone trailer. Restore the release
+binary and re-apply patches with equal-length replacements; do not add or remove bytes.
+
+### Rotation connects but no request data arrives
+
+On some Android/CGNAT networks the WireGuard handshake succeeds while SOCKS5 data never
+returns. The log shows `rotated`/`hunt` lines followed by timeouts. Upstream also fetches
+wireproxy v1.1.3, which on an unprivileged Android process dies with
+`Unable to update bind: permission denied`. Reuse a directory with a patched helper and a
+port the network accepts, and point `OPENCODE_WARP_PROXY` at it:
+
+```bash
+export OPENCODE_WARP_HOME="$HOME/.local/share/opencode/tjk-warp"
+# :500 is dropped, :2408 is intermittent, :3138 usually works on this network
+```
+
+Pooled keys still work while the direct address has budget; rotation only matters after
+that budget is exhausted.
+
+### Android private DNS breaks the registrar
+
+A DoT hostname in Private DNS (strict mode) makes every lookup fail, including the
+registrar's. Turn it off before farming:
+
+```bash
+su -c 'settings put global private_dns_mode off'
+```
+
+### Farm limits observed in the field
+
+- TokenHarbor allows roughly four sign-ups per source network per hour; beyond that the
+  registrar returns `Too many sign-ups from this network. Please try again in an hour.`
+  Stop the helper on that line instead of retrying.
+- TokenHarbor rejects inboxkitten and Guerrilla Mail addresses. VoltMail works, including
+  custom domains, but allows one address per IP every four minutes.
+- Playwright refuses an Android host. A small preload that reports `linux` (loaded through
+  `NODE_OPTIONS=--require=…`) is enough to drive headless Chromium installed from the
+  Termux X11 repo (`pkg install x11-repo chromium`).
+- When the registrar's own WARP cannot carry data (see above), keep the farm on direct
+  egress; tunnelling it only adds a failure mode.
 
 ## Logs and settings
 
