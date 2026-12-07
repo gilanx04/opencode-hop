@@ -9,6 +9,21 @@ Single binary: `opencode-hop`.
 Unofficial build. Not made by, endorsed by, or affiliated with the
 [OpenCode](https://github.com/anomalyco/opencode) team; see [NOTICE](NOTICE).
 
+## New in 2.4.5
+
+- **Model combos.** `/combo` names a set of models from any providers. Pick the combo in the
+  model picker and it rotates through its members turn by turn, falling back to the next when
+  one fails before answering. The footer shows the combo and the member that answered.
+- **Caveman and Ponytail.** `/settings` turns on a terse reply style and a smallest-diff code
+  style, each with a level. Both are off by default.
+- **RTK token saver.** `/settings` can shrink shell output with the RTK filters before the
+  model reads it, and can tell the agent to run commands through `rtk`. Both are off by default.
+- **Rotation fix.** A network-scoped refusal no longer waits out the provider's `retry-after`
+  on a network it already left; it moves to a fresh network and retries within seconds, and
+  provider-requested delays are capped at two minutes.
+- The TokenHarbor provider now merges the existing registry entry instead of skipping itself,
+  so the guard patch documented in [Known issues](#known-issues) is only needed up to 2.3.5.
+
 ## What to expect
 
 You keep the same TUI. The account is not one you bring: the binary registers free accounts
@@ -47,8 +62,9 @@ The free models it exposes are the gateway's own, listed with a `TH-` prefix. As
 first account lands it selects `tokenharbor/deepseek-v4.1-flash:free` at `max` thinking for you.
 
 If `/models` lists only `opencode/…` entries while the pool file has keys, the registry
-guard described in [Known issues](#known-issues) fired; the models are not gone, the
-built-in provider plugin skipped itself.
+guard described in [Known issues](#known-issues) fired (releases up to 2.3.5; 2.4.5 merges
+the existing provider instead); the models are not gone, the built-in provider plugin
+skipped itself.
 
 ## Before the TUI opens
 
@@ -60,7 +76,7 @@ The first run provisions the account this build rotates over, then gets out of t
 - The registrar runs headless (Node + Playwright, no Python). The first run installs it into
   `~/.opencode-registrar/` and fetches its browser once, so nothing is asked of you; later
   runs reuse it.
-- Registered accounts land in a credential pool, `~/.config/opencode/tjk-hop-pool.txt`
+- Registered accounts land in a credential pool, `~/.config/opencode/tjk-pool.txt`
   (`thk <key>` for TokenHarbor, `cf <accountId> <token>` for Cloudflare). That file is the
   only store, and the farm keeps filling it in the background even after the TUI closes.
 - Once the pool holds at least one account the setup screen is skipped on every later start,
@@ -75,7 +91,7 @@ Farm settings:
 | Variable | Default | Purpose |
 |---|---|---|
 | `OPENCODE_TJK_FARM` | `1` | set `0` to skip the setup farm and open the TUI immediately |
-| `OPENCODE_TJK_POOL` | `~/.config/opencode/tjk-hop-pool.txt` | where the credential pool lives |
+| `OPENCODE_TJK_POOL` | `~/.config/opencode/tjk-pool.txt` | where the credential pool lives; point this at `tjk-hop-pool.txt` if you keep a channel-specific pool |
 | `TJK_FARM_OUT` | `~/.config/opencode/tjk-hop-harvest` | where farm output and per-provider pid files live |
 | `TJK_FARM_GOAL` | `1000` | how many accounts the farm aims for |
 | `TJK_FARM_PROVIDERS` | every provider | farm one backend only, e.g. `tokenharbor` |
@@ -128,7 +144,7 @@ Options:
 
 ```bash
 # pin a release
-curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/download/install.sh | sh -s -- --tag v2.3.4
+curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/download/install.sh | sh -s -- --tag v2.4.5
 
 # report what would happen, without changing anything
 curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/download/install.sh | sh -s -- --check
@@ -140,7 +156,7 @@ curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/downl
 Windows:
 
 ```powershell
-& $p --tag v2.3.4
+& $p --tag v2.4.5
 & $p --check
 & $p --dry-run
 ```
@@ -251,7 +267,7 @@ $env:Path = "$env:USERPROFILE\bin;$env:Path"   # this session
 
 ```bash
 which opencode-hop        # -> /home/<you>/.local/bin/opencode-hop
-opencode-hop --version    # -> opencode v2.3.4
+opencode-hop --version    # -> opencode v2.4.5
 cd / && opencode-hop run "say ok"
 ```
 
@@ -296,12 +312,16 @@ re-applied on upgrade without changing your `PATH` entry:
 ```bash
 #!/data/data/com.termux/files/usr/bin/bash
 unset LD_PRELOAD
+# keep the pool this install/farm uses (2.4.5 otherwise reads tjk-pool.txt)
+export OPENCODE_TJK_POOL="$HOME/.config/opencode/tjk-hop-pool.txt"
 exec "$HOME/.local/libexec/opencode-hop" "$@"
 ```
 
-Two patches are needed on this platform and are both described under
-[Known issues](#known-issues): the client-channel rewrite (free-tier buckets) and the
-TokenHarbor provider guard (farm models in `/models`). Both must preserve the file size.
+Two patches have been needed on this platform, both described under
+[Known issues](#known-issues): the client-channel rewrite (free-tier buckets, all versions)
+and the TokenHarbor provider guard (farm models in `/models`, releases up to 2.3.5 only —
+2.4.5 merges the existing provider and needs no patch). Both byte patches must preserve the
+file size.
 
 Android hides `/proc/net` from apps and ships no `ip`, so transport checks have to use
 `curl -w '%{local_ip}'` plus `ifconfig`; toggling a radio needs root
@@ -465,6 +485,9 @@ PY
 ```
 
 ### `/models` shows only `opencode/*` although the pool has keys
+
+Affects releases up to 2.3.5; 2.4.5 removes the guard and merges the existing provider
+(`c.get(pN)` / `c.update(pN, …)` / `c.models.set(pN, …)`), so nothing below is needed there.
 
 The built-in `opencode.provider.tokenharbor` plugin starts with a guard that means "leave a
 provider someone else already registered alone":
