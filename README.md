@@ -9,6 +9,22 @@ Single binary: `opencode-hop`.
 Unofficial build. Not made by, endorsed by, or affiliated with the
 [OpenCode](https://github.com/anomalyco/opencode) team; see [NOTICE](NOTICE).
 
+## New in 2.4.6
+
+Rebased onto upstream opencode v2.4.6. Features from 2.4.5 are unchanged; this release is about
+the network underneath them.
+
+- **Signups no longer come from your own address.** The account helper prepares free accounts
+  through a pool of network connections, so a signup is not refused for a network that is
+  already out of quota. Nothing to set up.
+- **Combos can be edited and deleted**, not just created, and a combo no longer breaks when
+  the conversation has to be compacted.
+- **Upgrading keeps your accounts.** Older channel pools are folded into `tjk-pool.txt`
+  automatically — unless `OPENCODE_TJK_POOL` is pinned, in which case that file stays the
+  pool (see the Termux launcher below).
+- Moving to another network no longer interrupts the session; updates only offer a newer
+  version, never an older one.
+
 ## New in 2.4.5
 
 - **Model combos.** `/combo` names a set of models from any providers. Pick the combo in the
@@ -144,7 +160,7 @@ Options:
 
 ```bash
 # pin a release
-curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/download/install.sh | sh -s -- --tag v2.4.5
+curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/download/install.sh | sh -s -- --tag v2.4.6
 
 # report what would happen, without changing anything
 curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/download/install.sh | sh -s -- --check
@@ -156,7 +172,7 @@ curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/downl
 Windows:
 
 ```powershell
-& $p --tag v2.4.5
+& $p --tag v2.4.6
 & $p --check
 & $p --dry-run
 ```
@@ -267,7 +283,7 @@ $env:Path = "$env:USERPROFILE\bin;$env:Path"   # this session
 
 ```bash
 which opencode-hop        # -> /home/<you>/.local/bin/opencode-hop
-opencode-hop --version    # -> opencode v2.4.5
+opencode-hop --version    # -> opencode v2.4.6
 cd / && opencode-hop run "say ok"
 ```
 
@@ -312,7 +328,8 @@ re-applied on upgrade without changing your `PATH` entry:
 ```bash
 #!/data/data/com.termux/files/usr/bin/bash
 unset LD_PRELOAD
-# keep the pool this install/farm uses (2.4.5 otherwise reads tjk-pool.txt)
+# keep the pool this install/farm uses (2.4.6 otherwise reads tjk-pool.txt
+# and would fold tjk-hop-pool.txt into it and delete the source)
 export OPENCODE_TJK_POOL="$HOME/.config/opencode/tjk-hop-pool.txt"
 exec "$HOME/.local/libexec/opencode-hop" "$@"
 ```
