@@ -9,6 +9,15 @@ Single binary: `opencode-hop`.
 Unofficial build. Not made by, endorsed by, or affiliated with the
 [OpenCode](https://github.com/anomalyco/opencode) team; see [NOTICE](NOTICE).
 
+## New in 2.5.1
+
+- **Rotation fixes.** Fresh keys are tried first; a key whose free allowance is spent is
+  paused and skipped until the daily allowance resets, and the pause state is saved across
+  restarts.
+- **Free list shows only free models**, and the models menu shows `Total Accounts : N`.
+- **New free service in the pool** (SpaceHost), and an unsupported integration removed.
+- Existing pool, combos and config stay in place; no config change required.
+
 ## New in 2.4.6
 
 Rebased onto upstream opencode v2.4.6. Features from 2.4.5 are unchanged; this release is about
@@ -160,7 +169,7 @@ Options:
 
 ```bash
 # pin a release
-curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/download/install.sh | sh -s -- --tag v2.4.6
+curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/download/install.sh | sh -s -- --tag v2.5.1
 
 # report what would happen, without changing anything
 curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/download/install.sh | sh -s -- --check
@@ -172,7 +181,7 @@ curl -fsSL https://github.com/TkgJamuKeliling/opencode-hop/releases/latest/downl
 Windows:
 
 ```powershell
-& $p --tag v2.4.6
+& $p --tag v2.5.1
 & $p --check
 & $p --dry-run
 ```
@@ -283,7 +292,7 @@ $env:Path = "$env:USERPROFILE\bin;$env:Path"   # this session
 
 ```bash
 which opencode-hop        # -> /home/<you>/.local/bin/opencode-hop
-opencode-hop --version    # -> opencode v2.4.6
+opencode-hop --version    # -> opencode v2.5.1
 cd / && opencode-hop run "say ok"
 ```
 
